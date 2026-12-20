@@ -61,7 +61,7 @@ const sorted=()=>[...S.entries].sort((a,b)=>b.date.localeCompare(a.date));
 const isEmpty=e=>!e.title&&!text(e).trim();
 const newId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const editing=()=>{const a=document.activeElement;return !!a&&(a.classList?.contains('sec')||a.id==='ttl'||a.id==='q')};
-function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._t);t._t=setTimeout(()=>t.hidden=true,3000)}
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._t);t._t=setTimeout(()=>t.hidden=true,m.length>40?7000:3000)}
 function setSync(s){if(window.JSync)JSync.show()}
 
 /* ---------- storage ---------- */
@@ -470,11 +470,12 @@ ${learned?`\nתיקונים שהכותב עשה בעבר לטקסט מוכתב:\
 ${t}
 >>>`;
  const lbl=btn.innerHTML;btn.disabled=true;btn.innerHTML='…';
+ toast('בודק את הטקסט… בדף ארוך זה יכול לקחת עד דקה');
  let edits=[];
  try{const r=await sample(prompt,{modelTier:'default',cache:false,maxTokens:4000});
   const m=(r.text||'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{edits:[]};
   edits=(j.edits||[]).filter(x=>x&&typeof x.from==='string'&&typeof x.to==='string'&&x.from!==x.to&&t.includes(x.from));
- }catch(err){toast(err?.code==='not_granted'?'לא ניתנה הרשאה ל־AI':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':'התיקון לא הצליח. נסה שוב.');btn.disabled=false;btn.innerHTML=lbl;return}
+ }catch(err){toast(err?.code==='not_granted'?'מפתח ה־AI לא התקבל — בדוק אותו ב"כותרת AI — מפתח"':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':err?.code==='timeout'?'ה־AI לא ענה בזמן. נסה שוב.':err?.code==='offline'?'אין אינטרנט כרגע':'התיקון לא הצליח'+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:'')+'. נסה שוב.');btn.disabled=false;btn.innerHTML=lbl;return}
  btn.disabled=false;btn.innerHTML=lbl;
  if(cur!==e)return;
  if(!edits.length){toast('לא נמצאו טעויות לתקן');return}
@@ -596,7 +597,7 @@ async function aiTitle(btn){
  try{const r=await sample(`כתוב כותרת קצרה (2 עד 6 מילים) בעברית לקטע מתוך יומן אישי. הכותרת צריכה לתפוס את הרעיון המרכזי, בלשון טבעית ולא שיווקית. החזר רק את הכותרת עצמה, בלי מירכאות, בלי נקודה ובלי הסבר.\n\nהקטע:\n${t.slice(0,6000)}`,{modelTier:'quick',cache:false});
   const s=(r.text||'').trim().split('\n')[0].replace(/^[\s"'״׳«»]+|[\s"'״׳«».]+$/g,'');
   if(s){e.title=s;touch(e);if(cur===e){$('#ttl').value=s}toast('הוצעה כותרת — אפשר לשנות אותה')}
- }catch(err){toast(err?.code==='not_granted'?'לא ניתנה הרשאה ל־AI':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':'לא הצלחתי ליצור כותרת')}
+ }catch(err){toast(err?.code==='not_granted'?'מפתח ה־AI לא התקבל — בדוק אותו ב"כותרת AI — מפתח"':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':err?.code==='offline'?'אין אינטרנט כרגע':'לא הצלחתי ליצור כותרת'+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:''))}
  finally{btn.disabled=false;btn.innerHTML=lbl}
 }
 

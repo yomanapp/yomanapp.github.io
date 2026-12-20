@@ -232,14 +232,17 @@ const dictNs = SR ? (() => {
 function aiKey() { try { return localStorage.getItem('j-ai-key') || ''; } catch (e) { return ''; } }
 const sampleNs = aiKey() ? Object.assign(async (prompt, opts = {}) => {
   if (!navigator.onLine) throw { code: 'offline' };
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
+  const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 150000);
+  let r;
+  try { r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', signal: ac.signal,
     headers: { 'content-type': 'application/json', 'x-api-key': aiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
     body: JSON.stringify({ model: opts.maxTokens > 1000 ? (CFG.aiFixModel || 'claude-sonnet-5-5') : (CFG.aiModel || 'claude-haiku-5-5'), max_tokens: Number(opts.maxTokens) || 300, messages: [{ role: 'user', content: String(prompt) }] })
-  });
-  if (r.status === 429) throw { code: 'rate_limited' };
-  if (r.status === 401 || r.status === 403) throw { code: 'not_granted' };
-  if (!r.ok) throw { code: 'error' };
+  }); } catch (e) { clearTimeout(tm); throw { code: e && e.name === 'AbortError' ? 'timeout' : 'network', msg: String(e && e.message || e) }; }
+  clearTimeout(tm);
+  if (!r.ok) { let msg = ''; try { const ej = await r.json(); msg = (ej.error && ej.error.message) || ''; } catch (e) {}
+    console.warn('AI error', r.status, msg);
+    throw { code: r.status === 429 ? 'rate_limited' : (r.status === 401 || r.status === 403) ? 'not_granted' : 'error', status: r.status, msg }; }
   const j = await r.json();
   return { text: (j.content || []).map(c => c.text || '').join(''), truncated: false };
 }, {}) : null;
