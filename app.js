@@ -119,7 +119,9 @@ function gateSetup(){
  <p class="note">את הסיסמה צריך רק כשמחברים מכשיר חדש, כמו המחשב. בכניסות רגילות היומן ייפתח ישר. אם שוכחים אותה, רק מפתח השחזור (שיוצג בשלב הבא) יכול לפתוח את היומן.</p>
  ${UNAME}<label for="p1">סיסמה (לפחות 8 תווים)</label><input type="password" id="p1" autocomplete="new-password" minlength="8" required>
  <label for="p2">שוב, לאימות</label><input type="password" id="p2" autocomplete="new-password" required>
- <div class="err" id="gerr"></div><div class="acts"><button class="pri" type="submit" id="gbtn">יצירת יומן מוצפן</button></div>`);
+ <div class="err" id="gerr"></div><div class="acts"><button class="pri" type="submit" id="gbtn">יצירת יומן מוצפן</button></div>
+ ${window.JSync&&JSync.configured()?'<button type="button" class="link" id="ghave">כבר יש לי יומן — התחברות ל־Google</button>':''}`);
+ if($('#ghave'))$('#ghave').onclick=()=>gateFirst();
  gbox.onsubmit=async ev=>{ev.preventDefault();const a=$('#p1').value,b=$('#p2').value;
   if(a.length<8)return $('#gerr').textContent='הסיסמה קצרה מדי';if(a!==b)return $('#gerr').textContent='הסיסמאות לא זהות';
   $('#gbtn').disabled=true;$('#gbtn').textContent='מצפין…';
@@ -207,7 +209,7 @@ async function init(){
  let v=await vaultRef().get();
  if(!v.exists&&window.JSync&&JSync.configured()&&navigator.onLine&&!JSync.wanted()){gateFirst();return}
  if(!v.exists&&window.JSync&&JSync.wanted()&&navigator.onLine){await JSync.run(false);v=await vaultRef().get()}
- if(!v.exists){gateSetup();return}
+ if(!v.exists){if(window.JSync&&JSync.configured()&&navigator.onLine){gateFirst()}else{gateSetup()}return}
  vault=v.data();
  const kb=loadKey();
  if(kb){try{K=await importK(ub64(kb));await decObj(vault.chk);startApp();return}catch(e){dropKey();K=null}}
