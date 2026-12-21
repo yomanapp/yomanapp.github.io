@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.yoman",
+        "sha256_cert_fingerprints": ["2A:07:99:CF:E7:0C:D8:2D:9A:E8:89:F1:7F:B1:8A:FD:82:CB:F8:C5:E6:04:CA:30:23:12:C3:79:10:96:D0:72"]
+      }
+    }]
