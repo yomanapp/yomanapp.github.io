@@ -645,7 +645,8 @@ document.addEventListener('input',ev=>{
  if(t.classList.contains('sec')){cur.pages[t.dataset.p][t.dataset.s]=t.innerText.replace(/\n$/,'');setPh();touch(cur)}
  else if(t.id==='ttl'){cur.title=t.value;touch(cur)}
 });
-document.addEventListener('focusin',ev=>{const t=ev.target;if(t.classList?.contains('sec'))lastP=+t.dataset.p});
+document.addEventListener('focusin',ev=>{const t=ev.target;if(t.classList?.contains('sec'))lastP=+t.dataset.p;
+ if(t.id==='ttl'&&cur&&!t.value){const s=suggest(text(cur));if(s){t.value=s;cur.title=s;touch(cur);setTimeout(()=>{try{t.setSelectionRange(s.length,s.length)}catch(e){}},0)}}});
 document.addEventListener('keydown',ev=>{
  const t=ev.target;
  if(ev.key==='Escape'){closeDlg();document.body.classList.remove('open')}
