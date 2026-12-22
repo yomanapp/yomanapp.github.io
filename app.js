@@ -230,7 +230,8 @@ function gateFirst(){
  $('#gn').onclick=()=>gateSetup();
 }
 /* ---------- render ---------- */
-function bookList(){const l=[...bks()];if(!l.length||S.periods.some(p=>!pBook(p)))l.push({id:'',name:l.length?'ללא ספר':'כל התקופות'});return l}
+function bookLast(b){const ps=S.periods.filter(p=>pBook(p)===b.id);return ps.length?ps.map(p=>p.to||'9999').sort().pop():'9999'}
+function bookList(){const l=[...bks()].sort((x,y)=>bookLast(y).localeCompare(bookLast(x)));if(!l.length||S.periods.some(p=>!pBook(p)))l.push({id:'',name:l.length?'ללא ספר':'כל התקופות'});return l}
 function perCats(p){const lib=!cur,es=S.entries.filter(e=>perOf(e)===p&&!isEmpty(e)),cs=S.cats.filter(c=>es.some(e=>e.cats.includes(c.id)));if(!cs.length)return'';
  return `<div class="pcats">${cs.map(c=>`<button class="pcat ${lib&&fP===p.id&&fC===c.id?'on':''}" data-fpc="${esc(p.id)}|${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}<b>${es.filter(e=>e.cats.includes(c.id)).length}</b></button>`).join('')}</div>`}
 function perRow(p){const cnt=f=>S.entries.filter(f).length,lib=!cur;return `<div class="srow ${lib&&fP===p.id?'on':''}"><button data-fp="${esc(p.id)}"><span>${esc(p.name)}<small>${sd(p.from)} – ${p.to?sd(p.to):'היום'}</small></span></button><b>${cnt(e=>perOf(e)===p)}</b><button class="xp ${openP.has(p.id)?'open':''}" data-xp="${esc(p.id)}" aria-label="הצג קטעים" aria-expanded="${openP.has(p.id)}">${ic.down}</button><button class="ed" data-ep="${esc(p.id)}" aria-label="עריכת תקופה">${ic.edit}</button></div>${openP.has(p.id)?`<div class="sub">${perCats(p)}${inOrder(p,sorted().filter(e=>perOf(e)===p&&(!(lib&&fP===p.id&&fC)||e.cats.includes(fC)))).map(e=>`<a href="#${esc(e.id)}" class="${cur===e?'on':''}">${esc(titleOf(e))}<small>${esc(fdate(e))}</small></a>`).join('')||'<a><small>אין עדיין קטעים</small></a>'}</div>`:''}`}
