@@ -230,7 +230,7 @@ function gateFirst(){
  $('#gn').onclick=()=>gateSetup();
 }
 /* ---------- render ---------- */
-function bookLast(b){const ps=S.periods.filter(p=>pBook(p)===b.id);return ps.length?ps.map(p=>p.to||'9999').sort().pop():'9999'}
+function bookLast(b){const ds=S.entries.filter(e=>!isEmpty(e)&&perOf(e)&&bookOf(e)===b.id).map(e=>e.date||'');if(ds.length)return ds.sort().pop();const ps=S.periods.filter(p=>pBook(p)===b.id);return ps.length?ps.map(p=>p.from||'').sort().pop():'9999'}
 function bookList(){const l=[...bks()].sort((x,y)=>bookLast(y).localeCompare(bookLast(x)));if(!l.length||S.periods.some(p=>!pBook(p)))l.push({id:'',name:l.length?'ללא ספר':'כל התקופות'});return l}
 function perCats(p){const lib=!cur,es=S.entries.filter(e=>perOf(e)===p&&!isEmpty(e)),cs=S.cats.filter(c=>es.some(e=>e.cats.includes(c.id)));if(!cs.length)return'';
  return `<div class="pcats">${cs.map(c=>`<button class="pcat ${lib&&fP===p.id&&fC===c.id?'on':''}" data-fpc="${esc(p.id)}|${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}<b>${es.filter(e=>e.cats.includes(c.id)).length}</b></button>`).join('')}</div>`}
