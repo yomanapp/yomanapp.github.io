@@ -231,7 +231,9 @@ function gateFirst(){
 }
 /* ---------- render ---------- */
 function bookList(){const l=[...bks()];if(!l.length||S.periods.some(p=>!pBook(p)))l.push({id:'',name:l.length?'ללא ספר':'כל התקופות'});return l}
-function perRow(p){const cnt=f=>S.entries.filter(f).length,lib=!cur;return `<div class="srow ${lib&&fP===p.id?'on':''}"><button data-fp="${esc(p.id)}"><span>${esc(p.name)}<small>${sd(p.from)} – ${p.to?sd(p.to):'היום'}</small></span></button><b>${cnt(e=>perOf(e)===p)}</b><button class="xp ${openP.has(p.id)?'open':''}" data-xp="${esc(p.id)}" aria-label="הצג קטעים" aria-expanded="${openP.has(p.id)}">${ic.down}</button><button class="ed" data-ep="${esc(p.id)}" aria-label="עריכת תקופה">${ic.edit}</button></div>${openP.has(p.id)?`<div class="sub">${inOrder(p,sorted().filter(e=>perOf(e)===p)).map(e=>`<a href="#${esc(e.id)}" class="${cur===e?'on':''}">${esc(titleOf(e))}<small>${esc(fdate(e))}</small></a>`).join('')||'<a><small>אין עדיין קטעים</small></a>'}</div>`:''}`}
+function perCats(p){const lib=!cur,es=S.entries.filter(e=>perOf(e)===p&&!isEmpty(e)),cs=S.cats.filter(c=>es.some(e=>e.cats.includes(c.id)));if(!cs.length)return'';
+ return `<div class="pcats">${cs.map(c=>`<button class="pcat ${lib&&fP===p.id&&fC===c.id?'on':''}" data-fpc="${esc(p.id)}|${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}<b>${es.filter(e=>e.cats.includes(c.id)).length}</b></button>`).join('')}</div>`}
+function perRow(p){const cnt=f=>S.entries.filter(f).length,lib=!cur;return `<div class="srow ${lib&&fP===p.id?'on':''}"><button data-fp="${esc(p.id)}"><span>${esc(p.name)}<small>${sd(p.from)} – ${p.to?sd(p.to):'היום'}</small></span></button><b>${cnt(e=>perOf(e)===p)}</b><button class="xp ${openP.has(p.id)?'open':''}" data-xp="${esc(p.id)}" aria-label="הצג קטעים" aria-expanded="${openP.has(p.id)}">${ic.down}</button><button class="ed" data-ep="${esc(p.id)}" aria-label="עריכת תקופה">${ic.edit}</button></div>${openP.has(p.id)?`<div class="sub">${perCats(p)}${inOrder(p,sorted().filter(e=>perOf(e)===p&&(!(lib&&fP===p.id&&fC)||e.cats.includes(fC)))).map(e=>`<a href="#${esc(e.id)}" class="${cur===e?'on':''}">${esc(titleOf(e))}<small>${esc(fdate(e))}</small></a>`).join('')||'<a><small>אין עדיין קטעים</small></a>'}</div>`:''}`}
 function renderSide(){
  if(!bks().length)openB.add('-');
  const cnt=f=>S.entries.filter(f).length,lib=!cur;
@@ -632,6 +634,7 @@ document.addEventListener('click',ev=>{
  else if(d.xb){openB.has(d.xb)?openB.delete(d.xb):openB.add(d.xb);renderSide()}
  else if('addb' in d)bookDlg();
  else if(d.eb)bookDlg(bks().find(b=>b.id===d.eb));
+ else if(d.fpc){const[pp,cc]=d.fpc.split('|');const same=fP===pp&&fC===cc;fP=pp;fC=same?'':cc;fB=pBook(S.periods.find(x=>x.id===pp))||'-';openP.add(pp);cur?location.hash='':route()}
  else if(d.fp){fP=fP===d.fp?'':d.fp;fC='';if(fP){fB=pBook(S.periods.find(x=>x.id===fP))||'-'}cur?location.hash='':route()}
  else if(d.fc){fC=fC===d.fc?'':d.fc;cur?location.hash='':route()}
  else if(d.xp){openP.has(d.xp)?openP.delete(d.xp):openP.add(d.xp);renderSide()}
