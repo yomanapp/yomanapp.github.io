@@ -179,7 +179,7 @@ async function importFiles(files){
   const txt=await f.text();
   if(/\.json$/i.test(f.name)){let j;try{j=JSON.parse(txt)}catch(e){toast('קובץ JSON לא תקין: '+f.name);continue}
    if(j.format!=='yomani-export'){toast('הקובץ '+f.name+' לא נראה כמו גיבוי של היומן');continue}
-   for(const p of j.periods||[])if(!S.periods.some(x=>x.id===p.id))S.periods.push(p);
+   for(const p of j.periods||[]){const ex=S.periods.find(x=>x.id===p.id);if(!ex){const q={...p};delete q.replace;S.periods.push(q)}else if(p.replace){ex.name=p.name;ex.from=p.from;ex.to=p.to}}
    for(const c of j.cats||[])if(!S.cats.some(x=>x.id===c.id))S.cats.push(c);
    for(const p of j.places||[])if(!S.places.includes(p))S.places.push(p);
    S.skipped=[...new Set([...(S.skipped||[]),...(j.skipped||[])])];
