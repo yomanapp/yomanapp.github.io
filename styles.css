@@ -102,7 +102,7 @@ mark{background:light-dark(#fde68a,#6b5a1a);color:inherit;border-radius:2px}
 .box{background:var(--paper);border-radius:14px;padding:22px;width:min(100%,420px);max-height:92vh;overflow-y:auto}
 .box h3{margin:0 0 14px;font:700 21px "Frank Ruhl Libre",serif}
 .box label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
-.box input[type=text],.box input[type=date],.box input[type=password]{width:100%;height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px}
+.box input[type=text],.box input[type=date],.box input[type=password],.box select{width:100%;height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px}
 .sw{display:flex;gap:10px;flex-wrap:wrap}
 .sw label{margin:0}.sw input{position:absolute;opacity:0}
 .sw span{display:block;width:34px;height:34px;border-radius:50%;border:3px solid transparent}
@@ -144,3 +144,11 @@ mark{background:light-dark(#fde68a,#6b5a1a);color:inherit;border-radius:2px}
 .upd{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:90;display:flex;gap:12px;align-items:center;background:var(--accent);color:#fff;padding:8px 10px 8px 16px;border-radius:24px;box-shadow:0 6px 18px -6px #000a;font-size:14px;white-space:nowrap}
 .upd button{background:#fff;color:var(--accent);border-radius:16px;height:32px;padding:0 14px;font-weight:700}
 #sync{cursor:default}
+
+/* books */
+.srow.book>button:first-child{font-weight:600}
+.srow .bk{display:grid;place-items:center;width:22px;opacity:.8}.srow .bk svg{width:18px;height:18px}
+.srow .edsp{width:36px;flex:none}
+.pers{margin:0 0 8px;padding-inline-start:14px;border-inline-start:1px solid #ffffff22;margin-inline-start:20px}
+.pers .srow>button:first-child{font-weight:400}
+.addp{display:block;padding:8px 10px;min-height:40px;font-size:14px;opacity:.7}
