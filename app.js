@@ -3,6 +3,8 @@
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ic={
+ eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+ eyeOff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.4M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>',
  book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>',
  down:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
  edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
@@ -25,6 +27,8 @@ const openP=new Set(),openB=new Set();
 const bks=()=>Array.isArray(S.books)?S.books:(S.books=[]);
 const pBook=p=>p&&p.book&&bks().some(b=>b.id===p.book)?p.book:'';
 const bookOf=e=>pBook(perOf(e));
+const apartE=e=>e.cats.some(id=>S.cats.find(c=>c.id===id)?.apart); /* pages shown only inside their separate category */
+const showIn=(e,fc)=>fc?e.cats.includes(fc)&&(!apartE(e)||!!S.cats.find(c=>c.id===fc)?.apart):!apartE(e);
 
 /* ---------- crypto ---------- */
 const enc=new TextEncoder(),dec=new TextDecoder();
@@ -186,8 +190,15 @@ async function importFiles(files){
   const txt=await f.text();
   if(/\.json$/i.test(f.name)){let j;try{j=JSON.parse(txt)}catch(e){toast('קובץ JSON לא תקין: '+f.name);continue}
    if(j.format!=='yomani-export'){toast('הקובץ '+f.name+' לא נראה כמו גיבוי של היומן');continue}
+   for(const op of j.catOps||[]){ /* delete a category, or merge one into another; pages keep their text */
+    const from=op.del||op.merge;if(!S.cats.some(c=>c.id===from))continue;
+    if(op.merge&&op.into&&!S.cats.some(c=>c.id===op.into))continue;
+    for(const e of S.entries)if(e.cats.includes(from)){e.cats=e.cats.filter(x=>x!==from);if(op.into&&!e.cats.includes(op.into))e.cats.push(op.into);touch(e)}
+    S.cats=S.cats.filter(c=>c.id!==from);if(fC===from)fC='';
+    if(op.into&&op.name){const t=S.cats.find(c=>c.id===op.into);if(t)t.name=op.name}
+   }
    for(const b of j.books||[]){const ex=bks().find(x=>x.id===b.id);if(!ex)S.books.push({id:b.id,name:b.name});else if(b.replace)ex.name=b.name}
-   for(const p of j.periods||[]){const ex=S.periods.find(x=>x.id===p.id);if(!ex){if(!p.name||!p.from)continue;const q={...p};delete q.replace;S.periods.push(q)}else{if(p.replace)for(const k of ['name','from','to','book'])if(k in p)ex[k]=p[k];if(p.book&&!pBook(ex))ex.book=p.book}}
+   for(const p0 of j.periods||[]){const p={...p0};if(p.bookName){const nm=p.bookName.trim();let b=bks().find(x=>x.name.trim()===nm);if(!b){b={id:newId('b'),name:nm};S.books.push(b)}p.book=b.id;delete p.bookName}const ex=S.periods.find(x=>x.id===p.id);if(!ex){if(!p.name||!p.from)continue;const q={...p};delete q.replace;S.periods.push(q)}else{if(p.replace)for(const k of ['name','from','to','book'])if(k in p)ex[k]=p[k];if(p.book&&!pBook(ex))ex.book=p.book}}
    for(const c of j.cats||[]){const ex=S.cats.find(x=>x.id===c.id);if(!ex){const q={...c};delete q.replace;S.cats.push(q)}else if(c.replace){ex.name=c.name;if(c.color)ex.color=c.color}}
    for(const p of j.places||[])if(!S.places.includes(p))S.places.push(p);
    S.skipped=[...new Set([...(S.skipped||[]),...(j.skipped||[])])];
@@ -237,18 +248,18 @@ function bookLast(b){const ds=S.entries.filter(e=>!isEmpty(e)&&perOf(e)&&bookOf(
 function bookList(){const l=[...bks()].sort((x,y)=>bookLast(y).localeCompare(bookLast(x)));if(!l.length||S.periods.some(p=>!pBook(p)))l.push({id:'',name:l.length?'ללא ספר':'כל התקופות'});return l}
 function perCats(p){const lib=!cur,es=S.entries.filter(e=>perOf(e)===p&&!isEmpty(e)),cs=S.cats.filter(c=>es.some(e=>e.cats.includes(c.id)));if(!cs.length)return'';
  return `<div class="pcats">${cs.map(c=>`<button class="pcat ${lib&&fP===p.id&&fC===c.id?'on':''}" data-fpc="${esc(p.id)}|${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}<b>${es.filter(e=>e.cats.includes(c.id)).length}</b></button>`).join('')}</div>`}
-function perRow(p){const cnt=f=>S.entries.filter(f).length,lib=!cur;return `<div class="srow ${lib&&fP===p.id?'on':''}"><button data-fp="${esc(p.id)}"><span>${esc(p.name)}<small>${sd(p.from)} – ${p.to?sd(p.to):'היום'}</small></span></button><b>${cnt(e=>perOf(e)===p)}</b><button class="xp ${openP.has(p.id)?'open':''}" data-xp="${esc(p.id)}" aria-label="הצג קטעים" aria-expanded="${openP.has(p.id)}">${ic.down}</button><button class="ed" data-ep="${esc(p.id)}" aria-label="עריכת תקופה">${ic.edit}</button></div>${openP.has(p.id)?`<div class="sub">${perCats(p)}${inOrder(p,sorted().filter(e=>perOf(e)===p&&(!(lib&&fP===p.id&&fC)||e.cats.includes(fC)))).map(e=>`<a href="#${esc(e.id)}" class="${cur===e?'on':''}">${esc(titleOf(e))}<small>${esc(fdate(e))}</small></a>`).join('')||'<a><small>אין עדיין קטעים</small></a>'}</div>`:''}`}
+function perRow(p){const cnt=f=>S.entries.filter(f).length,lib=!cur;return `<div class="srow ${lib&&fP===p.id?'on':''}"><button data-fp="${esc(p.id)}"><span>${esc(p.name)}<small>${sd(p.from)} – ${p.to?sd(p.to):'היום'}</small></span></button><b>${cnt(e=>perOf(e)===p&&!apartE(e))}</b><button class="xp ${openP.has(p.id)?'open':''}" data-xp="${esc(p.id)}" aria-label="הצג קטעים" aria-expanded="${openP.has(p.id)}">${ic.down}</button><button class="ed" data-ep="${esc(p.id)}" aria-label="עריכת תקופה">${ic.edit}</button></div>${openP.has(p.id)?`<div class="sub">${perCats(p)}${inOrder(p,sorted().filter(e=>perOf(e)===p&&showIn(e,lib&&fP===p.id?fC:''))).map(e=>`<a href="#${esc(e.id)}" class="${cur===e?'on':''}">${esc(titleOf(e))}<small>${esc(fdate(e))}</small></a>`).join('')||'<a><small>אין עדיין קטעים</small></a>'}</div>`:''}`}
 function renderSide(){
  if(!bks().length)openB.add('-');
  const cnt=f=>S.entries.filter(f).length,lib=!cur;
  $('#side').innerHTML=`
- <div class="srow ${lib&&!fB&&!fP&&!fC?'on':''}"><button data-all>כל היומן</button><b>${S.entries.length}</b></div>
+ <div class="srow ${lib&&!fB&&!fP&&!fC?'on':''}"><button data-all>כל היומן</button><b>${cnt(e=>!apartE(e))}</b></div>
  <h4>ספרים<button data-addb aria-label="ספר חדש">+</button></h4>
  ${bookList().map(b=>{const ps=S.periods.filter(p=>pBook(p)===b.id).sort((x,y)=>(y.from||'').localeCompare(x.from||''));const open=openB.has(b.id||'-');
-  return `<div class="srow book ${lib&&fB===(b.id||'-')&&!fP?'on':''}"><button data-fb="${esc(b.id)}"><span class="bk">${ic.book}</span><span>${esc(b.name)}<small>${ps.length} תקופות</small></span></button><b>${cnt(e=>perOf(e)&&bookOf(e)===b.id)}</b><button class="xp ${open?'open':''}" data-xb="${esc(b.id||'-')}" aria-label="הצג תקופות" aria-expanded="${open}">${ic.down}</button>${b.id?`<button class="ed" data-eb="${esc(b.id)}" aria-label="עריכת ספר">${ic.edit}</button>`:'<span class="edsp"></span>'}</div>
+  return `<div class="srow book ${lib&&fB===(b.id||'-')&&!fP?'on':''}"><button data-fb="${esc(b.id)}"><span class="bk">${ic.book}</span><span>${esc(b.name)}<small>${ps.length} תקופות</small></span></button><b>${cnt(e=>perOf(e)&&bookOf(e)===b.id&&!apartE(e))}</b><button class="xp ${open?'open':''}" data-xb="${esc(b.id||'-')}" aria-label="הצג תקופות" aria-expanded="${open}">${ic.down}</button>${b.id?`<button class="ed" data-eb="${esc(b.id)}" aria-label="עריכת ספר">${ic.edit}</button>`:'<span class="edsp"></span>'}</div>
   ${open?`<div class="pers">${ps.map(perRow).join('')||'<p class="note" style="color:inherit;opacity:.6;margin:4px 10px">אין עדיין תקופות בספר הזה</p>'}<button class="addp" data-addp="${esc(b.id)}">+ תקופה חדשה</button></div>`:''}`}).join('')}
  <h4>קטגוריות<button data-addc aria-label="קטגוריה חדשה">+</button></h4>
- ${S.cats.map(c=>`<div class="srow ${lib&&fC===c.id?'on':''}"><button data-fc="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button><b>${cnt(e=>e.cats.includes(c.id))}</b><button class="ed" data-ec="${esc(c.id)}" aria-label="עריכת קטגוריה">${ic.edit}</button></div>`).join('')}
+ ${S.cats.map(c=>`<div class="srow ${lib&&fC===c.id&&!fB&&!fP?'on':''}"><button data-fca="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button><b>${cnt(e=>e.cats.includes(c.id))}</b><button class="ed eye ${c.apart?'off':''}" data-ap="${esc(c.id)}" aria-pressed="${!!c.apart}" aria-label="${c.apart?'הדפים מוסתרים מהרשימה הכללית — לחץ כדי להציג':'הדפים מופיעים ברשימה הכללית — לחץ כדי להסתיר'}" title="${c.apart?'מוסתר מהרשימה הכללית':'מופיע ברשימה הכללית'}">${c.apart?ic.eyeOff:ic.eye}</button><button class="ed" data-ec="${esc(c.id)}" aria-label="עריכת קטגוריה">${ic.edit}</button></div>`).join('')}
  <div class="sfoot"><p>מוצפן בסיסמה שלך. ${window.JSync&&JSync.wanted()?'מסונכרן ל־Google Drive שלך.':'נשמר במכשיר הזה.'} עובד גם בלי אינטרנט.</p>
  ${window.JSync&&JSync.configured()?(JSync.wanted()?'<button data-syncnow>סנכרון עכשיו</button><button data-syncoff>ניתוק הסנכרון</button>':'<button data-syncon>חיבור סנכרון ל־Google</button>'):''}
  <button data-impfiles>ייבוא קבצים (פתקים, גיבוי)</button><button data-export>הורדת גיבוי</button><button data-aikey>כותרת AI — מפתח</button>
@@ -264,7 +275,7 @@ function renderLib(){
  const ql=q.toLowerCase();
  const inView=e=>!isEmpty(e)&&(!fP||perOf(e)?.id===fP)&&(!fB||fP||(fB==='-'?!bookOf(e):bookOf(e)===fB));
  const viewCats=new Set(sorted().filter(inView).flatMap(e=>e.cats));
- const list=sorted().filter(e=>inView(e)&&(!fC||e.cats.includes(fC))&&(!q||(titleOf(e)+' '+text(e)+' '+e.place).toLowerCase().includes(ql)));
+ const list=sorted().filter(e=>inView(e)&&showIn(e,fC)&&(!q||(titleOf(e)+' '+text(e)+' '+e.place).toLowerCase().includes(ql)));
  const groups=[];
  for(const e of list){const p=perOf(e);const k=p?p.id:'_';let g=groups.find(x=>x.k===k);if(!g)groups.push(g={k,p,items:[]});g.items.push(e)}
  groups.forEach(g=>inOrder(g.p,g.items));
@@ -530,8 +541,8 @@ function bookDlg(b){
 }
 const colors=['#d0708a','#4f86c6','#4c9a6a','#d39a2e','#8a6fc4','#c4643c','#3a9fa3','#7d7d7d'];
 function catDlg(c){
- openDlg(`<h3>${c?'עריכת קטגוריה':'קטגוריה חדשה'}</h3><label for="cn">שם</label><input type="text" id="cn" name="n" required value="${esc(c?.name)}" placeholder="למשל: חלומות"><label>צבע</label><div class="sw">${colors.map((k,i)=>`<label><input type="radio" name="c" value="${k}" ${(c?c.color===k:i===0)?'checked':''}><span style="background:${k}"></span></label>`).join('')}</div>`,
- fd=>{const o={name:fd.get('n').trim(),color:fd.get('c')};if(!o.name)return false;if(c)Object.assign(c,o);else S.cats.push({id:newId('c'),...o});metaTouch()},
+ openDlg(`<h3>${c?'עריכת קטגוריה':'קטגוריה חדשה'}</h3><label for="cn">שם</label><input type="text" id="cn" name="n" required value="${esc(c?.name)}" placeholder="למשל: חלומות"><label>צבע</label><div class="sw">${colors.map((k,i)=>`<label><input type="radio" name="c" value="${k}" ${(c?c.color===k:i===0)?'checked':''}><span style="background:${k}"></span></label>`).join('')}</div><label class="chk"><input type="checkbox" name="a" ${c?.apart?'checked':''}> קטגוריה נפרדת — הדפים שלה מופיעים רק כשבוחרים בה, ולא ברשימה הכללית</label>`,
+ fd=>{const o={name:fd.get('n').trim(),color:fd.get('c'),apart:fd.has('a')};if(!o.name)return false;if(c)Object.assign(c,o);else S.cats.push({id:newId('c'),...o});metaTouch()},
  c?()=>{S.cats=S.cats.filter(x=>x!==c);S.entries.forEach(e=>{if(e.cats.includes(c.id)){e.cats=e.cats.filter(x=>x!==c.id);touch(e)}});if(fC===c.id)fC='';metaTouch()}:null);
 }
 function placeDlg(){
@@ -640,12 +651,14 @@ document.addEventListener('click',ev=>{
  else if(d.eb)bookDlg(bks().find(b=>b.id===d.eb));
  else if(d.fpc){const[pp,cc]=d.fpc.split('|');const same=fP===pp&&fC===cc;fP=pp;fC=same?'':cc;fB=pBook(S.periods.find(x=>x.id===pp))||'-';openP.add(pp);cur?location.hash='':route()}
  else if(d.fp){fP=fP===d.fp?'':d.fp;fC='';if(fP){fB=pBook(S.periods.find(x=>x.id===fP))||'-'}cur?location.hash='':route()}
+ else if(d.fca){const same=fC===d.fca&&!fB&&!fP;fB='';fP='';fC=same?'':d.fca;cur?location.hash='':route()}
  else if(d.fc){fC=fC===d.fc?'':d.fc;cur?location.hash='':route()}
  else if(d.xp){openP.has(d.xp)?openP.delete(d.xp):openP.add(d.xp);renderSide()}
  else if('addp' in d)periodDlg(null,d.addp);
  else if(d.ep)periodDlg(S.periods.find(p=>p.id===d.ep));
  else if('addc' in d)catDlg();
  else if(d.ec)catDlg(catById(d.ec));
+ else if(d.ap){const c=catById(d.ap);if(c){c.apart=!c.apart;metaTouch();refresh();toast(c.apart?`הדפים של "${c.name}" מוסתרים עכשיו מהרשימה הכללית`:`הדפים של "${c.name}" מופיעים עכשיו גם ברשימה הכללית`)}}
  else if('chpw' in d)pwDlg();
  else if('lex' in d)lexDlg();
  else if('fix' in d&&cur&&sample)aiFix(b);
