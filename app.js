@@ -15,6 +15,9 @@ const ic={
  ai:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>'
 };
 const DEF_CATS=[{id:'c1',name:'מחשבות על זוגיות',color:'#d0708a'},{id:'c2',name:'תובנות לעצמי',color:'#4f86c6'},{id:'c3',name:'תובנות התפתחות',color:'#4c9a6a'},{id:'c4',name:'רעיונות לכתיבה',color:'#d39a2e'},{id:'c5',name:'רעיונות',color:'#8a6fc4'}];
+const CHANNEL=(window.JCONFIG||{}).channel||'stable';
+const PERSONAL=!!(window.JCONFIG||{}).personal; /* features only for Yaron's own version */
+if(CHANNEL==='beta'){document.title+=' · בטא';document.addEventListener('DOMContentLoaded',()=>{});const h=document.querySelector('.top h1');if(h)h.insertAdjacentHTML('beforeend','<span class="beta">בטא</span>')}
 let S={books:[],periods:[],cats:[],places:[],lastPlace:'מקווה ישראל',u:0,entries:[]};
 let mcpNs=null,db=null,user=null,dict=null,sample=null,uid=null,K=null,vault=null,base='';
 let fB='',fP='',fC='',q='',cur=null,lastP=0,loaded=false;
