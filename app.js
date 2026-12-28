@@ -95,7 +95,7 @@ const entryBody=e=>({date:e.date,place:e.place,title:e.title,cats:e.cats,pages:e
 function touch(e){e.u=Date.now();dirty.add(e.id);clearTimeout(dT);dT=setTimeout(flush,700)}
 function flush(){for(const id of[...dirty]){const e=S.entries.find(x=>x.id===id);if(!e||isEmpty(e))continue;dirty.delete(id);writeDoc('e:'+id,entriesCol().doc(id),async()=>({u:e.u,...(await encObj(entryBody(e)))}))}}
 function delEntry(e){S.entries=S.entries.filter(x=>x!==e);dirty.delete(e.id);writeDoc('e:'+e.id,entriesCol().doc(e.id),async()=>null)}
-function metaTouch(){S.u=Date.now();clearTimeout(mT);mT=setTimeout(()=>writeDoc('meta',metaRef(),async()=>({u:S.u,...(await encObj({books:bks(),periods:S.periods,cats:S.cats,places:S.places,lastPlace:S.lastPlace,skipped:S.skipped||[],lex:S.lex||null,learn:S.learn||{},learnNo:S.learnNo||[]}))})),600)}
+function metaTouch(){S.u=Date.now();clearTimeout(mT);mT=setTimeout(()=>writeDoc('meta',metaRef(),async()=>({u:S.u,...(await encObj({books:bks(),periods:S.periods,cats:S.cats,places:S.places,lastPlace:S.lastPlace,skipped:S.skipped||[],lex:S.lex||null,learn:S.learn||{},learnNo:S.learnNo||[],aiNo:S.aiNo||[]}))})),600)}
 window.addEventListener('pagehide',()=>{clearTimeout(dT);flush()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(dT);flush()}});
 
@@ -173,9 +173,19 @@ function handleShare(){
  if(!t)return;history.replaceState(null,'',location.pathname+location.hash);
  newEntry(toSections(t));toast('הטקסט נכנס לדף חדש');
 }
+function aiErr(err,what){const c=err?.code;
+ if(c==='limit')return err.msg==='limit_all'?'ה־AI המשותף הגיע לתקרה החודשית. אפשר להמשיך עם מפתח API משלך — בתפריט, "AI — הגדרות".':`הגעת למגבלת ה־AI ${err.msg==='limit_month'?'החודשית':'היומית'}. אפשר להמשיך עם מפתח API משלך — בתפריט, "AI — הגדרות".`;
+ if(c==='need_sync')return 'כדי להשתמש ב־AI צריך להתחבר ל־Google (סימן הסנכרון למעלה).';
+ if(c==='not_recognized')return 'השרת לא הצליח לזהות את חשבון ה־Google שלך. נסה שוב בעוד רגע; אם זה חוזר — ספר לי.';
+ if(c==='not_granted')return 'מפתח ה־AI לא התקבל — בדוק אותו בתפריט, "AI — הגדרות"';
+ if(c==='rate_limited')return 'יותר מדי בקשות — נסה שוב בעוד דקה';
+ if(c==='timeout')return 'ה־AI לא ענה בזמן. נסה שוב.';
+ if(c==='offline')return 'אין אינטרנט כרגע';
+ return what+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:'')}
 function aiKeyDlg(){
  let k='';try{k=localStorage.getItem('j-ai-key')||''}catch(e){}
- openDlg(`<h3>כותרת AI</h3><p class="note">כדי שכפתור "כותרת AI" יעבוד צריך מפתח API של Anthropic (תשלום לפי שימוש, סנטים לכותרת). המפתח נשמר רק במכשיר הזה. בלחיצה על הכפתור נשלח ל־AI רק הדף הנוכחי.</p><label for="ak">מפתח (מתחיל ב־sk-ant-)</label><input type="password" id="ak" name="k" autocomplete="off" value="${esc(k)}">`,
+ let who='';try{who=localStorage.getItem('j-ai-who')||''}catch(e){}
+ openDlg(`<h3>AI — הגדרות</h3><p class="note">כותרת AI ותיקון AI עובדים בלי שום הגדרה, דרך השרת של היומן, עם מגבלה יומית וחודשית. מי שרוצה יותר — יכול להכניס כאן מפתח API משלו של Anthropic, ואז השימוש עליו ובלי מגבלה. המפתח נשמר רק במכשיר הזה. בלחיצה על כפתור AI נשלח רק הדף הנוכחי.</p><label for="ak">מפתח משלך (לא חובה, מתחיל ב־sk-ant-)</label><input type="password" id="ak" name="k" autocomplete="off" value="${esc(k)}">${who?`<p class="note">המזהה שלך למגבלות: <code style="user-select:all">${esc(who)}</code></p>`:''}`,
  fd=>{const v=(fd.get('k')||'').trim();try{v?localStorage.setItem('j-ai-key',v):localStorage.removeItem('j-ai-key')}catch(e){}setTimeout(()=>location.reload(),200)},null,'שמירה');
 }
 function exportBackup(){
@@ -229,18 +239,23 @@ async function init(){
  base='data/users/'+uid;
  let v=await vaultRef().get();
  if(!v.exists&&window.JSync&&JSync.configured()&&navigator.onLine&&!JSync.wanted()){gateFirst();return}
- if(!v.exists&&window.JSync&&JSync.wanted()&&navigator.onLine){await JSync.run(false);v=await vaultRef().get()}
+ if(!v.exists&&window.JSync&&JSync.wanted()&&navigator.onLine){v=await waitVault(JSync.run(false))}
  if(!v.exists){if(window.JSync&&JSync.configured()&&navigator.onLine){gateFirst()}else{gateSetup()}return}
  vault=v.data();
  const kb=loadKey();
  if(kb){try{K=await importK(ub64(kb));await decObj(vault.chk);startApp();return}catch(e){dropKey();K=null}}
  gateUnlock('pw');
 }
+/* open the journal as soon as its key has arrived from Drive; the pages keep arriving in the background */
+async function waitVault(p,say){let done=false;Promise.resolve(p).finally(()=>done=true);
+ for(;;){const v=await vaultRef().get();if(v.exists)return v;if(done)return vaultRef().get();
+  const pr=window.JSync&&JSync.progress;if(say)say(pr&&pr.total?`מביא את היומן מ־Google Drive… ${pr.done}/${pr.total}`:'מתחבר…');
+  await new Promise(r=>setTimeout(r,700))}}
 function gateFirst(){
  gateMsg(`<p>ברוך הבא ליומן.</p><p class="note">אם כבר יש לך יומן במכשיר אחר, התחבר ל־Google כדי להביא אותו לכאן. אם זה היומן הראשון שלך, אפשר להתחיל ישר — ולחבר סנכרון אחר כך מהתפריט.</p>
  <div class="err" id="gerr"></div><div class="acts"><button class="pri" type="button" id="gg">יש לי יומן — התחברות ל־Google</button><button type="button" id="gn">יומן חדש</button></div>`);
- $('#gg').onclick=async()=>{$('#gg').disabled=true;$('#gg').textContent='מתחבר…';try{await JSync.connect()}catch(e){}
-  const v=await vaultRef().get();if(v.exists){init()}else{$('#gg').disabled=false;$('#gg').textContent='יש לי יומן — התחברות ל־Google';$('#gerr').textContent=JSync.wanted()?'לא נמצא יומן בחשבון הזה. אפשר להתחיל יומן חדש.':'ההתחברות לא הצליחה. נסה שוב.'}};
+ $('#gg').onclick=async()=>{$('#gg').disabled=true;$('#gg').textContent='מתחבר…';
+  const v=await waitVault(JSync.connect().catch(()=>{}),n=>{$('#gg').textContent=n});if(v.exists){init()}else{$('#gg').disabled=false;$('#gg').textContent='יש לי יומן — התחברות ל־Google';$('#gerr').textContent=!JSync.wanted()?'ההתחברות לא הצליחה. נסה שוב.':JSync.state==='idle'?'לא נמצא יומן בחשבון הזה. אפשר להתחיל יומן חדש.':'לא הצלחתי להביא את היומן מ־Google Drive — כנראה בעיית חיבור. היומן לא נמחק. נסה שוב בעוד רגע.'}};
  $('#gn').onclick=()=>gateSetup();
 }
 /* ---------- render ---------- */
@@ -262,7 +277,7 @@ function renderSide(){
  ${S.cats.map(c=>`<div class="srow ${lib&&fC===c.id&&!fB&&!fP?'on':''}"><button data-fca="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button><b>${cnt(e=>e.cats.includes(c.id))}</b><button class="ed eye ${c.apart?'off':''}" data-ap="${esc(c.id)}" aria-pressed="${!!c.apart}" aria-label="${c.apart?'הדפים מוסתרים מהרשימה הכללית — לחץ כדי להציג':'הדפים מופיעים ברשימה הכללית — לחץ כדי להסתיר'}" title="${c.apart?'מוסתר מהרשימה הכללית':'מופיע ברשימה הכללית'}">${c.apart?ic.eyeOff:ic.eye}</button><button class="ed" data-ec="${esc(c.id)}" aria-label="עריכת קטגוריה">${ic.edit}</button></div>`).join('')}
  <div class="sfoot"><p>מוצפן בסיסמה שלך. ${window.JSync&&JSync.wanted()?'מסונכרן ל־Google Drive שלך.':'נשמר במכשיר הזה.'} עובד גם בלי אינטרנט.</p>
  ${window.JSync&&JSync.configured()?(JSync.wanted()?'<button data-syncnow>סנכרון עכשיו</button><button data-syncoff>ניתוק הסנכרון</button>':'<button data-syncon>חיבור סנכרון ל־Google</button>'):''}
- <button data-impfiles>ייבוא קבצים (פתקים, גיבוי)</button><button data-export>הורדת גיבוי</button><button data-aikey>כותרת AI — מפתח</button>
+ <button data-impfiles>ייבוא קבצים (פתקים, גיבוי)</button><button data-export>הורדת גיבוי</button><button data-aikey>AI — הגדרות</button>
  <button data-lex>מילון אישי (שמות ומילים)</button><button data-chpw>שינוי סיסמה</button><button data-logout>ניתוק המכשיר הזה</button></div>`;
 }
 function snippet(e){
@@ -293,7 +308,9 @@ function renderLib(){
  ${g.items.map(e=>`<a class="card" href="#${esc(e.id)}"><div class="cmeta">${esc(meta(e))}</div><h3>${esc(titleOf(e))}${e.title?'':'<span class="auto">כותרת אוטומטית</span>'}</h3><p class="snip">${snippet(e)}</p>${e.cats.length?`<div class="tags">${e.cats.map(catById).filter(Boolean).map(c=>`<span><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span>`).join('')}</div>`:''}</a>`).join('')}</section>`).join(''):`<div class="empty">${!loaded?'טוען את היומן…':none?'היומן ריק עדיין.<br>לחץ על "כתיבה חדשה" כדי להתחיל.':q?'לא נמצא כלום עבור החיפוש הזה':'אין דפים כאן'}</div>`}
  <div class="fab">${dict?`<button class="mic" data-rec aria-label="הקלטה">${ic.mic}</button>`:''}<button data-new>${ic.plus}<span class="lbl">כתיבה חדשה</span></button></div>`;
 }
+let shownId='';
 function renderEntry(e){
+ const keepY=shownId===e.id?window.scrollY:null;shownId=e.id;
  $('#main').className='entry';$('#hback').hidden=false;document.body.classList.add('inentry');
  $('#htools').innerHTML=`<button data-sep aria-label="קו מפריד" title="קו מפריד">${ic.sep}</button><button data-newpage aria-label="עמוד חדש" title="עמוד חדש">${ic.page}</button>${sample?`<button data-ai aria-label="כותרת AI" title="כותרת AI">${ic.ai}</button><button data-fix aria-label="תיקון AI" title="תיקון לשון ודקדוק (AI)">${ic.fix}</button>`:''}${dict?`<button class="hrec" data-rec data-here aria-label="הקלטה" title="הקלטה">${ic.mic}</button>`:''}`;
  const all=sorted().filter(x=>!isEmpty(x)||x===e),i=all.indexOf(e),newer=all[i-1],older=all[i+1],p=perOf(e);
@@ -310,10 +327,11 @@ function renderEntry(e){
  window.__placeBars&&window.__placeBars();
  document.querySelectorAll('.sec').forEach(el=>{const v=e.pages[el.dataset.p][el.dataset.s];el.textContent=v+(v.endsWith('\n')?'\n':'')});
  setPh();
+ if(keepY!=null)window.scrollTo(0,keepY); /* the page stays where it was, no jump */
 }
 function setPh(){const t=$('#ttl');if(t){const s=suggest(text(cur));t.placeholder=s?s+'  (אוטומטית)':'כותרת — או שתיווצר לבד'}}
 function herePage(){const a=document.activeElement;if(a?.classList?.contains('sec'))return +a.dataset.p;let i=0;document.querySelectorAll('.page').forEach((el,k)=>{if(el.getBoundingClientRect().top<innerHeight-120)i=k});return i}
-function focusSec(p,s){const el=document.querySelector(`.sec[data-p="${p}"][data-s="${s}"]`);if(!el)return;el.focus();el.scrollIntoView({block:'center',behavior:'smooth'})}
+function focusSec(p,s){const el=document.querySelector(`.sec[data-p="${p}"][data-s="${s}"]`);if(!el)return;el.focus({preventScroll:true});const r=el.getBoundingClientRect();if(r.top<70||r.top>innerHeight-120)el.scrollIntoView({block:'nearest'})}
 
 function route(){
  if(!K)return;
@@ -406,13 +424,15 @@ function splitAtCaret(){
  const r1=document.createRange();r1.selectNodeContents(el);r1.setEnd(sel.focusNode,sel.focusOffset);
  const r2=document.createRange();r2.selectNodeContents(el);r2.setStart(sel.focusNode,sel.focusOffset);
  let before=r1.toString(),after=r2.toString();
+ const pgS=cur.pages[p];
+ if((!before.trim()&&si>0)||(!after.trim()&&si<pgS.length-1)){toast('כבר יש כאן קו מפריד');return}
  const atLineStart=before===''||before.endsWith('\n'),atLineEnd=after===''||after.startsWith('\n');
  if(atLineStart&&atLineEnd){/* the cursor is on an empty line: the separator takes that line's place, nothing else moves */
   if(before.endsWith('\n'))before=before.slice(0,-1);if(after.startsWith('\n'))after=after.slice(1)}
  else{before=before.replace(/[ \t]+$/,'');after=after.replace(/^[ \t]+/,'')}
  cur.pages[p].splice(si,1,before,after);touch(cur);renderEntry(cur);
  const nx=document.querySelector(`.sec[data-p="${p}"][data-s="${si+1}"]`);
- if(nx){nx.focus();const r=document.createRange();r.selectNodeContents(nx);r.collapse(true);sel.removeAllRanges();sel.addRange(r)}
+ if(nx){nx.focus({preventScroll:true});const r=document.createRange();r.selectNodeContents(nx);r.collapse(true);sel.removeAllRanges();sel.addRange(r)}
 }
 
 /* ---------- personal dictionary: names and words the recognizer gets wrong ---------- */
@@ -427,12 +447,18 @@ function addToLex(key){const[from,to]=key.split('→');if(!from||!to)return;cons
 function lexDlg(){
  const L=getLex();
  const rows=L.map((x,i)=>`<div class="lexrow"><div><strong>${esc(x.w)}</strong><small>${x.wrong.length?'בטעות נכתב: '+esc(x.wrong.join(', ')):''}${x.always?' · מוחלף תמיד':' · מתוקן לפי הקשר'}</small></div><button type="button" data-lexdel="${i}" aria-label="מחיקה">✕</button></div>`).join('')||'<p class="note">המילון ריק.</p>';
+ const no=S.learnNo||[];
+ const learned=Object.entries(S.learn||{}).filter(([k])=>!no.includes(k)&&!L.some(x=>x.w===k.split('→')[1]&&x.wrong.includes(k.split('→')[0]))).sort((x,y)=>y[1]-x[1]).slice(0,30);
+ const lrows=learned.map(([k,c])=>{const[f,t]=k.split('→');return `<div class="lexrow"><div><span>${esc(f)} ← <strong>${esc(t)}</strong></span><small>תיקנת ${c===1?'פעם אחת':c+' פעמים'}</small></div><span style="display:flex;gap:4px"><button type="button" data-lexadd="${esc(k)}" aria-label="הוספה למילון">+</button><button type="button" data-lexno="${esc(k)}" aria-label="להתעלם">✕</button></span></div>`}).join('');
  openDlg(`<h3>מילון אישי</h3><p class="note">שמות ומילים שחשוב שייכתבו נכון. "תיקון AI" משתמש בהם תמיד. אם הטעות היא לא מילה אמיתית אפשר גם להחליף אותה אוטומטית בכל הקלטה.</p>${rows}
+ <h4 style="margin:16px 0 4px">מה למדתי מהתיקונים שלך</h4><p class="note">כשאתה מתקן טקסט שהקלטת, היומן משווה לגרסה המקורית ורושם כאן מה החלפת. "תיקון AI" כבר משתמש בזה. <b>+</b> מוסיף למילון, <b>✕</b> מתעלם.</p>${lrows||'<p class="note">עוד אין. זה יתמלא אחרי שתקליט ותתקן.</p>'}
  <label for="lw">המילה הנכונה</label><input type="text" id="lw" name="w" placeholder="למשל: שם של חבר">
  <label for="lx">איך הזיהוי טועה (מופרד בפסיקים)</label><input type="text" id="lx" name="x" placeholder="למשל: שעיה, שהיה">
  <label class="chk"><input type="checkbox" name="al"> להחליף אוטומטית בכל הקלטה (רק אם הטעות היא לא מילה אמיתית)</label>`,
  fd=>{const w=(fd.get('w')||'').trim();if(!w)return;const wr=(fd.get('x')||'').split(/[,،]/).map(v=>v.trim()).filter(Boolean);let x=L.find(y=>y.w===w);if(!x){x={w,wrong:[],always:false};L.push(x)}for(const v of wr)if(!x.wrong.includes(v))x.wrong.push(v);x.always=!!fd.get('al');metaTouch()},null,'הוספה');
- $('#dlgForm').onclick=e=>{const b=e.target.closest('[data-lexdel]');if(b){L.splice(+b.dataset.lexdel,1);metaTouch();lexDlg()}};
+ $('#dlgForm').onclick=e=>{const b=e.target.closest('[data-lexdel]');if(b){L.splice(+b.dataset.lexdel,1);metaTouch();lexDlg();return}
+  const ad=e.target.closest('[data-lexadd]');if(ad){addToLex(ad.dataset.lexadd);lexDlg();return}
+  const nb=e.target.closest('[data-lexno]');if(nb){S.learnNo=[...(S.learnNo||[]),nb.dataset.lexno];metaTouch();lexDlg()}};
 }
 
 /* ---------- learning from my own corrections of dictated text ---------- */
@@ -463,60 +489,92 @@ function learnTip(){
  return `<div class="imp"><div>שמתי לב שתיקנת <strong>"${esc(from)}"</strong> ל־<strong>"${esc(to)}"</strong> ${k[1]} פעמים. להוסיף למילון האישי?</div><span style="display:flex;gap:6px"><button data-learnyes="${esc(k[0])}">הוספה</button><button data-learnno="${esc(k[0])}" style="background:none;color:inherit;border:1px solid var(--line)">לא</button></span></div>`;
 }
 
-/* ---------- AI proofreading: smallest possible fixes, shown for approval ---------- */
-async function aiFix(btn){
- const e=cur;let secs=e.pages.flat();let scope='הדף';
- if(secs.join('\n').length>14000){secs=e.pages[lastP]||e.pages[0];scope='העמוד הנוכחי'}
- const t=secs.join('\n\n').trim();if(!t){toast('אין עדיין טקסט לתקן');return}
+/* ---------- AI proofreading: reads every sentence, fixes what a careful reader would, shown for approval ---------- */
+/* find the AI's quote in the text even if spaces, quote marks or dashes differ slightly */
+function looseFind(hay,needle){
+ const i=hay.indexOf(needle);if(i>=0)return{i,len:needle.length};
+ const pat=needle.trim().split(/\s+/).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/["״“”]/g,'["״“”]').replace(/['׳‘’]/g,"['׳‘’]").replace(/[-–—־]/g,'[-–—־]')).join('\\s+');
+ try{const m=new RegExp(pat).exec(hay);if(m)return{i:m.index,len:m[0].length}}catch(e){}
+ return null;
+}
+/* the words that changed between two short quotes, for learning ("שעיה" → "שיה") */
+function changedPart(a,b){const A=a.split(/\s+/),B=b.split(/\s+/);let s0=0;while(s0<A.length&&s0<B.length&&A[s0]===B[s0])s0++;let e0=0;while(e0<A.length-s0&&e0<B.length-s0&&A[A.length-1-e0]===B[B.length-1-e0])e0++;
+ return[A.slice(s0,A.length-e0).join(' '),B.slice(s0,B.length-e0).join(' ')]}
+function aiPrompt(t){
  const lex=getLex().map(x=>`- "${x.w}"${x.wrong.length?` (הזיהוי הקולי כותב לפעמים בטעות: ${x.wrong.join(', ')})`:''}`).join('\n');
- const learned=Object.entries(S.learn||{}).filter(([k,c])=>c>=1).slice(0,40).map(([k])=>'- '+k.replace('→',' ← תוקן ל: ')).join('\n');
- const prompt=`אתה מגיה עדין ומדויק של יומן אישי בעברית. הטקסט נכתב בחלקו בהכתבה קולית, ולכן יש בו טעויות זיהוי.
-המטרה: לתקן רק טעויות ברורות, בהיצמדות מלאה לטקסט המקורי ולמה שהכותב התכוון. לא לשפר סגנון, לא לנסח מחדש, לא לשנות סלנג או אופן דיבור.
+ const learned=Object.entries(S.learn||{}).sort((x,y)=>y[1]-x[1]).slice(0,60).map(([k])=>'- '+k.replace('→',' ← ')).join('\n');
+ const no=(S.aiNo||[]).slice(-40).map(k=>'- '+k.replace('→',' ← ')).join('\n');
+ return `אתה עורך לשוני קפדני ועדין של יומן אישי בעברית. רוב הטקסט הוקלט בהכתבה קולית, ולכן יש בו טעויות זיהוי: מילים שנשמעות דומה אבל לא מתאימות, מילים שהתחברו או התפצלו, ופיסוק חסר.
 
-מה לתקן:
-1. מילה שזוהתה לא נכון ונשמעת דומה למילה שמתאימה להקשר (למשל "בעל חשבוני" ← "בא על חשבוני").
-2. זמן דקדוקי שגוי (למשל "אני רוצה להציע לה לבוא אבל אני חושב שזה לא התאים לה" ← "יתאים").
-3. אות חיבור תלושה (למשל "ו" לבד) — לחבר למילה שאחריה.
-4. מילים של סימני פיסוק שנכתבו כמילה במקום הסימן ("פסיק", "נקודה", "נקודתיים", "סימן שאלה", "שורה חדשה") — להחליף בסימן עצמו.
-5. נקודה חסרה בסוף משפט, או סימן פיסוק במקום לא נכון.
-6. שמות ומילים מהמילון האישי שנכתבו בטעות.
+איך לעבוד: קרא כל משפט מתחילתו ועד סופו, ושאל: האם זה משפט תקין והגיוני בעברית? האם כל מילה במקומה? אם משהו לא הגיוני — חשוב מה הכותב אמר בקול, ותקן לזה.
 
-חוקים:
-- כל תיקון משנה לכל היותר מילה אחת או סימן פיסוק אחד.
-- "from" חייב להופיע בטקסט בדיוק, אות באות, ולכלול כמה מילים סביב הטעות (3–7 מילים) כדי שיהיה ייחודי.
-- "to" זהה ל־"from" חוץ מהתיקון עצמו.
-- אם משהו תקין או שאינך בטוח — אל תתקן.
-- "why" — הסבר קצר מאוד בעברית.
+מה לתקן (חובה לתקן כל מקרה כזה):
+1. מילה או צירוף שלא הגיוניים במשפט ונשמעים דומה למה שהתכוון — גם אם התיקון משנה שתיים־שלוש מילים. דוגמאות: "אם משהו בעיה רוצה לנסות" ← "אם משהו בה היה רוצה לנסות"; "בעל חשבוני" ← "בא על חשבוני"; "שעיה" ← "שיה" (שם).
+2. מילים שהתחברו או התפצלו בטעות.
+3. זמן או התאמה דקדוקית שגויים ("אני חושב שזה לא התאים לה" כשמדובר בעתיד ← "יתאים").
+4. פיסוק: נקודה בסוף משפט, פסיק בין משפטים שהתחברו, סימן שאלה בשאלה. מילים כמו "פסיק", "נקודה", "סימן שאלה", "שורה חדשה" שנכתבו כמילה — להחליף בסימן.
+5. אות סופית שנכתבה כרגילה ("יוסיפ" ← "יוסיף"), אות חיבור תלושה ("ו" לבד).
+6. שמות ומילים מהמילון האישי שנכתבו לא נכון.
 
-המילון האישי:
+מה לא לעשות: לא לשפר סגנון, לא לנסח מחדש משפט שהוא הגיוני, לא להחליף סלנג או דיבור יומיומי, לא לקצר.
+
+חוקים לתשובה:
+- "from" — ציטוט מדויק מהטקסט, אות באות, כולל 2–5 מילים סביב הטעות כדי שיהיה ייחודי.
+- "to" — אותו ציטוט אחרי התיקון.
+- "why" — כמה מילים בעברית.
+- עדיף להציע תיקון שהכותב ידחה, מאשר לפספס טעות ברורה. אבל אל תמציא טעויות.
+
+המילון האישי של הכותב:
 ${lex||'- (ריק)'}
-
-טעויות זיהוי נפוצות שכבר תוקנו (דוגמאות לסוג הטעויות):
-${COMMON_FIXES.map(([a,b])=>`- "${a}" ← "${b}"`).join('\n')}
-- אות סופית שנכתבה כרגילה בסוף מילה ("יוסיפ" ← "יוסיף")
-${learned?`\nתיקונים שהכותב עשה בעבר לטקסט מוכתב:\n${learned}\n`:''}
-החזר JSON בלבד, בלי שום טקסט נוסף, בצורה:
+${learned?`\nתיקונים שהכותב עשה בעבר (ככה הוא מתקן — למד מזה את הסגנון שלו):\n${learned}\n`:''}${no?`\nתיקונים שהכותב דחה בעבר — אל תציע אותם שוב:\n${no}\n`:''}
+החזר JSON בלבד, בלי שום טקסט נוסף:
 {"edits":[{"from":"...","to":"...","why":"..."}]}
 
 הטקסט:
 <<<
 ${t}
 >>>`;
+}
+async function aiFix(btn){
+ const e=cur;let secs=e.pages.flat().filter(x=>x.trim());let scope='הדף';
+ if(secs.join('\n').length>24000){secs=(e.pages[lastP]||e.pages[0]).filter(x=>x.trim());scope='העמוד הנוכחי'}
+ if(!secs.join('').trim()){toast('אין עדיין טקסט לתקן');return}
+ /* long pages go in parts, so nothing is skimmed */
+ const parts=[];let buf=[];for(const x of secs){if(buf.length&&(buf.join('\n\n')+x).length>6000){parts.push(buf.join('\n\n'));buf=[]}buf.push(x)}if(buf.length)parts.push(buf.join('\n\n'));
  const lbl=btn.innerHTML;btn.disabled=true;btn.innerHTML='…';
- toast('בודק את הטקסט… בדף ארוך זה יכול לקחת עד דקה');
- let edits=[];
- try{const r=await sample(prompt,{modelTier:'default',cache:false,maxTokens:4000});
-  const m=(r.text||'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{edits:[]};
-  edits=(j.edits||[]).filter(x=>x&&typeof x.from==='string'&&typeof x.to==='string'&&x.from!==x.to&&t.includes(x.from));
- }catch(err){toast(err?.code==='not_granted'?'מפתח ה־AI לא התקבל — בדוק אותו ב"כותרת AI — מפתח"':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':err?.code==='timeout'?'ה־AI לא ענה בזמן. נסה שוב.':err?.code==='offline'?'אין אינטרנט כרגע':'התיקון לא הצליח'+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:'')+'. נסה שוב.');btn.disabled=false;btn.innerHTML=lbl;return}
+ toast(parts.length>1?`בודק את הטקסט ב־${parts.length} חלקים… זה יכול לקחת כמה דקות`:'בודק את הטקסט… בדף ארוך זה יכול לקחת עד דקה');
+ let edits=[],lost=0,raw=[];
+ try{for(const t of parts){
+   const r=await sample(aiPrompt(t),{modelTier:'default',cache:false,maxTokens:16000});
+   raw.push(String(r.text||'').slice(0,600)||`[תשובה ריקה · stop: ${r.stop||'?'} · ${r.kinds||'אין בלוקים'}]`);
+   const m=(r.text||'').match(/\{[\s\S]*\}/);let j={edits:[]};try{if(m)j=JSON.parse(m[0])}catch(pe){raw.push('[JSON לא תקין]')}
+   for(const x of (j.edits||[])){if(!x||typeof x.from!=='string'||typeof x.to!=='string'||x.from===x.to)continue;
+    if(secs.some(sct=>looseFind(sct,x.from)))edits.push(x);else lost++}
+  }
+ }catch(err){toast(aiErr(err,'התיקון לא הצליח. נסה שוב.'));btn.disabled=false;btn.innerHTML=lbl;return}
  btn.disabled=false;btn.innerHTML=lbl;
  if(cur!==e)return;
- if(!edits.length){toast('לא נמצאו טעויות לתקן');return}
- const show=(x,i)=>{const a=x.from,b=x.to;let s0=0;while(s0<a.length&&a[s0]===b[s0])s0++;let e0=0;while(e0<a.length-s0&&e0<b.length-s0&&a[a.length-1-e0]===b[b.length-1-e0])e0++;
-  return `<label class="fixrow"><input type="checkbox" name="f${i}" checked><span>${esc(a.slice(0,s0))}<del>${esc(a.slice(s0,a.length-e0))}</del><ins>${esc(b.slice(s0,b.length-e0))}</ins>${esc(a.slice(a.length-e0))}<small>${esc(x.why||'')}</small></span></label>`};
- openDlg(`<h3>תיקונים מוצעים (${edits.length})</h3><p class="note">${scope}. מה שמסומן יתוקן. אפשר לבטל סימון למה שלא מתאים.</p><div class="fixlist">${edits.map(show).join('')}</div>`,
- fd=>{const before=JSON.stringify(e.pages);let n=0;
-  edits.forEach((x,i)=>{if(!fd.get('f'+i))return;for(const pg of e.pages){const k=pg.findIndex(s=>s.includes(x.from));if(k>=0){pg[k]=pg[k].replace(x.from,x.to);n++;break}}});
+ if(!edits.length){ /* show what actually came back, so a failure can be seen and fixed */
+  openDlg(`<h3>לא נמצאו תיקונים</h3><p class="note">${lost?`ה־AI הציע ${lost} תיקונים, אבל לא מצאתי אותם בטקסט.`:'ה־AI לא הציע תיקונים.'} אם יש בדף טעויות, צלם את המסך הזה ושלח — כך אפשר לראות מה קרה.</p><p class="note">גרסה: ${esc((window.YOMAN_VERSION||'')+' · '+(typeof CHANNEL!=='undefined'?CHANNEL:''))} · ${parts.length} חלקים · ${secs.join('').length} תווים</p><pre style="white-space:pre-wrap;direction:rtl;font-size:12px;max-height:40vh;overflow:auto;background:#0001;padding:8px;border-radius:8px">${esc(raw.join('\n---\n'))}</pre>`,()=>{},null,'סגירה');return}
+ /* each fix: the changed words can be edited by hand before applying — the person's own word wins and is learned */
+ const cut=edits.map(x=>{const a=x.from,b=x.to;let s0=0;while(s0<a.length&&a[s0]===b[s0])s0++;let e0=0;while(e0<a.length-s0&&e0<b.length-s0&&a[a.length-1-e0]===b[b.length-1-e0])e0++;
+  /* widen to whole words so the field holds full words */
+  while(s0>0&&!/\s/.test(a[s0-1]))s0--;while(e0>0&&!/\s/.test(a[a.length-e0]))e0--;
+  return{pre:a.slice(0,s0),old:a.slice(s0,a.length-e0),neu:b.slice(s0,b.length-e0),post:a.slice(a.length-e0)}});
+ const show=(x,i)=>{const c=cut[i];
+  return `<div class="fixrow"><label class="fixhead"><input type="checkbox" name="f${i}" checked><span>${esc(c.pre)}<del>${esc(c.old)}</del>${esc(c.post)}<small>${esc(x.why||'')}</small></span></label>
+  <div class="fixto"><span>←</span><input type="text" name="t${i}" value="${esc(c.neu)}" aria-label="המילה הנכונה" dir="rtl"></div></div>`};
+ openDlg(`<h3>תיקונים מוצעים (${edits.length})</h3><p class="note">${scope}. מה שמסומן יתוקן. אפשר לשנות את התיקון בשדה שליד כל שורה — היומן ילמד את המילה שלך. מה שתבטל — היומן יזכור ולא יציע שוב.</p><div class="fixlist">${edits.map(show).join('')}</div>`,
+ fd=>{const before=JSON.stringify(e.pages);let n=0;S.learn=S.learn||{};S.aiNo=S.aiNo||[];
+  edits.forEach((x,i)=>{const c=cut[i];const mine=String(fd.get('t'+i)??c.neu).trim();const own=mine!==c.neu.trim();
+   const aiKey=c.old&&c.neu&&c.old.length<40&&c.neu.length<40?c.old.trim()+'→'+c.neu.trim():'';
+   if(!fd.get('f'+i)){if(aiKey&&!S.aiNo.includes(aiKey))S.aiNo.push(aiKey);return}
+   const to=c.pre+mine+c.post;
+   for(const pg of e.pages){const k=pg.findIndex(s=>looseFind(s,x.from));if(k>=0){const f=looseFind(pg[k],x.from);pg[k]=pg[k].slice(0,f.i)+to+pg[k].slice(f.i+f.len);n++;break}}
+   if(own){if(aiKey&&!S.aiNo.includes(aiKey))S.aiNo.push(aiKey);
+    const k2=c.old.trim()&&mine&&c.old.length<40&&mine.length<40?c.old.trim()+'→'+mine:'';if(k2)S.learn[k2]=(S.learn[k2]||0)+2}
+   else if(aiKey)S.learn[aiKey]=(S.learn[aiKey]||0)+1});
+  S.aiNo=S.aiNo.slice(-200);metaTouch();
   if(n){touch(e);e._undo=before;toastUndo(`תוקנו ${n} מקומות`,()=>{e.pages=JSON.parse(e._undo);touch(e);if(cur===e)renderEntry(e)})}},null,'תיקון');
 }
 function toastUndo(msg,fn){const t=$('#toast');t.innerHTML='';const s=document.createElement('span');s.textContent=msg+' ';const b=document.createElement('button');b.textContent='ביטול';b.style.cssText='color:#f3e8d6;text-decoration:underline;margin-inline-start:8px;min-height:32px';b.onclick=()=>{fn();t.hidden=true};t.append(s,b);t.hidden=false;clearTimeout(t._t);t._t=setTimeout(()=>t.hidden=true,8000)}
@@ -591,14 +649,34 @@ function startListen(){
 }
 function openRec(pp){
  if(!dict)return;
+ recAt=caretSpot();
  if(pp!=null)lastP=pp;
  recBuf='';recPart='';recOn=true;recS=0;$('#recT').textContent='0:00';
  startListen();showLive();$('#recOv').hidden=false;keepAwake(true);window.__placeCaretBar&&window.__placeCaretBar();
  clearInterval(recI);recI=setInterval(()=>{if(!listening)return;recS++;$('#recT').textContent=`${Math.floor(recS/60)}:${pad(recS%60)}`},1000);
 }
+/* where the cursor is inside the page: section and position in its text */
+let recAt=null;
+function caretSpot(){const el=document.activeElement,sel=document.getSelection();
+ if(!(cur&&el&&el.classList&&el.classList.contains('sec')&&sel&&sel.rangeCount&&el.contains(sel.focusNode)))return null;
+ const r=document.createRange();r.selectNodeContents(el);r.setEnd(sel.focusNode,sel.focusOffset);
+ return{id:cur.id,p:+el.dataset.p,s:+el.dataset.s,off:r.toString().length}}
+function insertAtSpot(at,parts){const pg=cur.pages[at.p];if(!pg||pg[at.s]==null)return false;
+ const v=pg[at.s],off=Math.min(at.off,v.length);let before=v.slice(0,off),after=v.slice(off);
+ const atLine=!before||before.endsWith('\n');const gapB=before&&!/\s$/.test(before)?' ':'',gapA=after&&!/^\s/.test(after)?(atLine?'\n':' '):'';
+ const ps=[...parts];ps[0]=before+gapB+ps[0];ps[ps.length-1]=ps[ps.length-1]+gapA+after;
+ pg.splice(at.s,1,...ps);touch(cur);renderEntry(cur);
+ /* cursor right after the new text */
+ const si=at.s+ps.length-1,el=document.querySelector(`.sec[data-p="${at.p}"][data-s="${si}"]`);
+ if(el){el.focus({preventScroll:true});const pos=ps[ps.length-1].length-(gapA+after).length;const tn=el.firstChild;
+  if(tn&&tn.nodeType===3){const r=document.createRange();r.setStart(tn,Math.max(0,Math.min(pos,tn.length)));r.collapse(true);const sel=document.getSelection();sel.removeAllRanges();sel.addRange(r)}
+  const b=el.getBoundingClientRect();if(b.bottom<70||b.top>innerHeight-120)el.scrollIntoView({block:'nearest'})}
+ return true}
 function insertParts(parts){
  parts=parts.map(applyLexAlways);
  const tgt0=cur;
+ const at=recAt;recAt=null;
+ if(cur&&at&&at.id===cur.id&&parts.length&&insertAtSpot(at,parts)){const tgt=cur;tgt.dlog=[...(tgt.dlog||[]).slice(-29),{t:parts.join('\n'),at:Date.now()}];touch(tgt);return}
  if(cur){const pg=cur.pages[lastP]||cur.pages[cur.pages.length-1];const p=cur.pages.indexOf(pg);if(pg.length===1&&!pg[0].trim())pg.splice(0,1,...parts);else if(pg.length&&pg[pg.length-1].trim()&&parts.length){pg[pg.length-1]=pg[pg.length-1].replace(/\s*$/,'')+'\n'+parts[0];pg.push(...parts.slice(1))}else pg.push(...parts);touch(cur);renderEntry(cur);focusSec(p,pg.length-1)}
  else newEntry(parts);
  const tgt=tgt0||S.entries[S.entries.length-1];
@@ -636,7 +714,7 @@ async function aiTitle(btn){
  try{const r=await sample(`כתוב כותרת קצרה (2 עד 6 מילים) בעברית לקטע מתוך יומן אישי. הכותרת צריכה לתפוס את הרעיון המרכזי, בלשון טבעית ולא שיווקית. החזר רק את הכותרת עצמה, בלי מירכאות, בלי נקודה ובלי הסבר.\n\nהקטע:\n${t.slice(0,6000)}`,{modelTier:'quick',cache:false});
   const s=(r.text||'').trim().split('\n')[0].replace(/^[\s"'״׳«»]+|[\s"'״׳«».]+$/g,'');
   if(s){e.title=s;touch(e);if(cur===e){$('#ttl').value=s}toast('הוצעה כותרת — אפשר לשנות אותה')}
- }catch(err){toast(err?.code==='not_granted'?'מפתח ה־AI לא התקבל — בדוק אותו ב"כותרת AI — מפתח"':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':err?.code==='offline'?'אין אינטרנט כרגע':'לא הצלחתי ליצור כותרת'+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:''))}
+ }catch(err){toast(aiErr(err,'לא הצלחתי ליצור כותרת'))}
  finally{btn.disabled=false;btn.innerHTML=lbl}
 }
 
@@ -691,14 +769,32 @@ document.addEventListener('input',ev=>{
 });
 document.addEventListener('focusin',ev=>{const t=ev.target;if(t.classList?.contains('sec'))lastP=+t.dataset.p;
  if(t.id==='ttl'&&cur&&!t.value){const s=suggest(text(cur));if(s){t.value=s;cur.title=s;touch(cur);setTimeout(()=>{try{t.setSelectionRange(s.length,s.length)}catch(e){}},0)}}});
+function delAcross(t,dir,ev){
+ if(!cur||!t.classList?.contains('sec'))return;
+ if(t.textContent){
+  const sel=document.getSelection();
+  if(sel&&sel.isCollapsed&&sel.rangeCount){const r=document.createRange();r.selectNodeContents(t);r.setEnd(sel.focusNode,sel.focusOffset);const off=r.toString().length,len=t.textContent.replace(/\n$/,'').length;
+   const p=+t.dataset.p,s=+t.dataset.s,pg=cur.pages[p];
+   const join=(a)=>{/* join part a with part a+1: the separator between them goes away */
+    const A=pg[a].replace(/\s+$/,''),B=pg[a+1].replace(/^\s+/,'');const glue=A&&B?'\n':'';pg.splice(a,2,A+glue+B);touch(cur);renderEntry(cur);
+    const el=document.querySelector(`.sec[data-p="${p}"][data-s="${a}"]`);if(el){el.focus({preventScroll:true});const tn=el.firstChild;if(tn&&tn.nodeType===3){const rr=document.createRange();rr.setStart(tn,Math.min(A.length,tn.length));rr.collapse(true);sel.removeAllRanges();sel.addRange(rr)}}};
+   if(dir==='back'&&off===0&&s>0){ev.preventDefault();join(s-1);return}
+   if(dir==='fwd'&&off>=len&&s<pg.length-1){ev.preventDefault();join(s);return}
+  }
+ }
+ if(dir==='back'&&!t.textContent){
+  const p=+t.dataset.p,s=+t.dataset.s,pg=cur.pages[p];
+  if(pg.length>1){ev.preventDefault();pg.splice(s,1);touch(cur);renderEntry(cur);const el=document.querySelector(`.sec[data-p="${p}"][data-s="${Math.max(0,s-1)}"]`);if(el){el.focus({preventScroll:true});document.getSelection().selectAllChildren(el);document.getSelection().collapseToEnd()}}
+  else if(cur.pages.length>1){ev.preventDefault();cur.pages.splice(p,1);touch(cur);renderEntry(cur);const pp=Math.max(0,p-1);focusSec(pp,cur.pages[pp].length-1)}
+ }
+}
+/* phone keyboards often send no Backspace key, only this */
+document.addEventListener('beforeinput',ev=>{const t=ev.target;if(!t.classList?.contains('sec'))return;
+ if(ev.inputType==='deleteContentBackward')delAcross(t,'back',ev);else if(ev.inputType==='deleteContentForward')delAcross(t,'fwd',ev)});
 document.addEventListener('keydown',ev=>{
  const t=ev.target;
  if(ev.key==='Escape'){closeDlg();document.body.classList.remove('open')}
- if(t.classList?.contains('sec')&&ev.key==='Backspace'&&!t.textContent&&cur){
-  const p=+t.dataset.p,s=+t.dataset.s,pg=cur.pages[p];
-  if(pg.length>1){ev.preventDefault();pg.splice(s,1);touch(cur);renderEntry(cur);const el=document.querySelector(`.sec[data-p="${p}"][data-s="${Math.max(0,s-1)}"]`);if(el){el.focus();document.getSelection().selectAllChildren(el);document.getSelection().collapseToEnd()}}
-  else if(cur.pages.length>1){ev.preventDefault();cur.pages.splice(p,1);touch(cur);renderEntry(cur);const pp=Math.max(0,p-1);focusSec(pp,cur.pages[pp].length-1)}
- }
+ if(t.classList?.contains('sec')&&(ev.key==='Backspace'||ev.key==='Delete'))delAcross(t,ev.key==='Backspace'?'back':'fwd',ev);
 });
 
 /* ---------- while typing: header stays on top, and the line being written is kept in the upper part of the screen,
